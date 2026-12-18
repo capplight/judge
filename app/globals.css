@@ -48,13 +48,6 @@ input, .story {
 input:focus, .story:focus { border-color: var(--gold); }
 .story { min-height: 130px; resize: vertical; line-height: 1.45; }
 
-.chips { display: flex; flex-direction: column; gap: 8px; }
-.chip {
-  text-align: left; background: rgba(226, 176, 79, .08); border: 1px solid rgba(226, 176, 79, .25); color: var(--paper);
-  padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.35; cursor: pointer; font-family: inherit;
-}
-.chip:active { background: rgba(226, 176, 79, .18); }
-.chip:disabled { opacity: .5; }
 
 .btn {
   background: linear-gradient(180deg, #ecc068, #c8923a); color: #241608; border: 0; border-radius: 14px;

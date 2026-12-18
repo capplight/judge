@@ -26,7 +26,7 @@ export async function POST(req: Request) {
     }
     const t = response.parsed_output;
     if (!t) return NextResponse.json({ error: "Суд запутался, попробуйте ещё раз" }, { status: 502 });
-    if (!t.allowed) return NextResponse.json({ refused: t.reason || "Такие дела этот суд не рассматривает, балам." });
+    if (!t.allowed) return NextResponse.json({ refused: t.reason || "Такие дела этот суд не рассматривает." });
     if (t.turns.length < 3) return NextResponse.json({ error: "Суд запутался, попробуйте ещё раз" }, { status: 502 });
     const trial: Trial = { ...t, turns: t.turns.slice(0, 8), caseNumber: 10 + Math.floor(Math.random() * 90) };
     return NextResponse.json({ trial });

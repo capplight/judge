@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { ROLES, type Role } from "@/lib/trial";
 
-// Голоса Azure: у каждой роли свой голос и манера.
-const VOICE: Record<Role, { name: string; rate: string; pitch: string }> = {
-  judge: { name: "ru-RU-SvetlanaNeural", rate: "-12%", pitch: "-8%" },
-  prosecutor: { name: "ru-RU-DmitryNeural", rate: "+6%", pitch: "-2%" },
-  defender: { name: "ru-RU-DariyaNeural", rate: "+10%", pitch: "+4%" },
+// Голоса Azure MAI-Voice-2.1 (HD): живее старых Neural. У Lev и Masha есть эмоции (style).
+const VOICE: Record<Role, { name: string; style?: string }> = {
+  judge: { name: "ru-RU-Grant:MAI-Voice-2.1" },
+  prosecutor: { name: "ru-RU-Lev:MAI-Voice-2.1", style: "excited" },
+  defender: { name: "ru-RU-Masha:MAI-Voice-2.1", style: "friendlycheerful" },
 };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -16,7 +16,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "bad request" }, { status: 400 });
   }
   const v = VOICE[role as Role];
-  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="ru-RU"><voice name="${v.name}"><prosody rate="${v.rate}" pitch="${v.pitch}">${esc(text)}</prosody></voice></speak>`;
+  const body = v.style ? `<mstts:express-as style="${v.style}">${esc(text)}</mstts:express-as>` : esc(text);
+  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="ru-RU"><voice name="${v.name}">${body}</voice></speak>`;
   const r = await fetch(`https://${process.env.AZURE_SPEECH_REGION}.tts.speech.microsoft.com/cognitiveservices/v1`, {
     method: "POST",
     headers: {

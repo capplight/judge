@@ -5,17 +5,10 @@ import type { Role, Trial } from "@/lib/trial";
 
 const PEOPLE: Record<Role, { name: string; face: string; tag: string }> = {
   prosecutor: { name: "Прокурор", face: "🧔‍♂️", tag: "обвинение" },
-  judge: { name: "Судья-апа", face: "👵", tag: "председатель" },
+  judge: { name: "Судья", face: "👨‍⚖️", tag: "председатель" },
   defender: { name: "Адвокат", face: "👩‍💼", tag: "защита" },
 };
 const SEATS: Role[] = ["prosecutor", "judge", "defender"];
-
-const EXAMPLES = [
-  "Муж третий день не моет сковородку, говорит — отмокает",
-  "Брат съел последний баурсак и говорит, что он был ничей",
-  "Жена взяла мою зарядку и сказала, что она всегда была её",
-  "Оба легли, никто не хочет вставать выключать свет",
-];
 
 const VERDICT = { guilty: "ВИНОВЕН", acquitted: "ОПРАВДАН", both: "ВИНОВНЫ ОБА" } as const;
 
@@ -186,17 +179,10 @@ export default function Court() {
           className="story"
           value={story}
           onChange={(e) => setStory(e.target.value)}
-          placeholder="Например: муж третий день не моет сковородку…"
+          placeholder="Опишите спор: кто, что сделал и почему это несправедливо"
           maxLength={1000}
           disabled={phase === "thinking"}
         />
-        <div className="chips">
-          {EXAMPLES.map((x) => (
-            <button key={x} className="chip" onClick={() => setStory(x)} disabled={phase === "thinking"}>
-              {x}
-            </button>
-          ))}
-        </div>
         {error && <div className="err">{error}</div>}
         <button className="btn big" onClick={start} disabled={phase === "thinking" || story.trim().length < 5}>
           {phase === "thinking" ? "Суд изучает материалы дела…" : "Начать заседание"}
