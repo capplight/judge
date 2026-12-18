@@ -27,6 +27,7 @@ export async function POST(req: Request) {
     const t = response.parsed_output;
     if (!t) return NextResponse.json({ error: "Суд запутался, попробуйте ещё раз" }, { status: 502 });
     if (!t.allowed) return NextResponse.json({ refused: t.reason || "Такие дела этот суд не рассматривает, балам." });
+    if (t.turns.length < 3) return NextResponse.json({ error: "Суд запутался, попробуйте ещё раз" }, { status: 502 });
     const trial: Trial = { ...t, turns: t.turns.slice(0, 8), caseNumber: 10 + Math.floor(Math.random() * 90) };
     return NextResponse.json({ trial });
   } catch (e) {
@@ -35,6 +36,8 @@ export async function POST(req: Request) {
       console.error("anthropic", e.status, e.message);
       return NextResponse.json({ error: "Суд временно не работает" }, { status: 502 });
     }
-    throw e;
+    // Например, ответ не разобрался по схеме — тоже отвечаем JSON, а не голым 500.
+    console.error("case", e);
+    return NextResponse.json({ error: "Суд запутался, попробуйте ещё раз" }, { status: 502 });
   }
 }

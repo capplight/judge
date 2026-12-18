@@ -3,10 +3,10 @@
 import { useRef, useState } from "react";
 import type { Role, Trial } from "@/lib/trial";
 
-const PEOPLE: Record<Role, { name: string; face: string }> = {
-  prosecutor: { name: "Прокурор", face: "🧔‍♂️" },
-  judge: { name: "Судья-апа", face: "👵" },
-  defender: { name: "Адвокат", face: "👩‍💼" },
+const PEOPLE: Record<Role, { name: string; face: string; tag: string }> = {
+  prosecutor: { name: "Прокурор", face: "🧔‍♂️", tag: "обвинение" },
+  judge: { name: "Судья-апа", face: "👵", tag: "председатель" },
+  defender: { name: "Адвокат", face: "👩‍💼", tag: "защита" },
 };
 const SEATS: Role[] = ["prosecutor", "judge", "defender"];
 
@@ -28,8 +28,18 @@ export default function Court() {
   const [current, setCurrent] = useState(-1);
   const [shown, setShown] = useState(0);
   const [error, setError] = useState("");
+  const [bang, setBang] = useState(0); // счётчик ударов молотка — только для анимации
   const ctxRef = useRef<AudioContext | null>(null);
   const buffers = useRef<(AudioBuffer | null)[]>([]);
+  const busy = useRef(false); // одно заседание за раз: двойной тап не запускает второе
+
+  // Звук включаем прямо в обработчике нажатия, до любых await — иначе iOS его не разрешит.
+  const unlockAudio = () => {
+    // iPhone на беззвучном режиме глушит Web Audio; «playback» играет всё равно (Safari 16.4+).
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) nav.audioSession.type = "playback";
+    return ctx().resume();
+  };
 
   const ctx = () => (ctxRef.current ??= new AudioContext());
 
@@ -38,7 +48,12 @@ export default function Court() {
       const s = ctx().createBufferSource();
       s.buffer = buf;
       s.connect(ctx().destination);
-      s.onended = () => resolve();
+      // Запасной таймер: если iOS приостановит звук (звонок, блокировка), onended может не прийти.
+      const fallback = setTimeout(resolve, buf.duration * 1000 + 1500);
+      s.onended = () => {
+        clearTimeout(fallback);
+        resolve();
+      };
       s.start();
     });
 
@@ -47,6 +62,7 @@ export default function Court() {
     const c = ctx();
     for (let i = 0; i < times; i++) {
       const t = c.currentTime;
+      setBang((b) => b + 1);
       const osc = c.createOscillator();
       const g = c.createGain();
       osc.frequency.setValueAtTime(140, t);
@@ -74,7 +90,7 @@ export default function Court() {
     setPhase("trial");
     setCurrent(-1);
     await gavel(3);
-    await wait(400);
+    await wait(1300); // успеть прочитать «Встать, суд идёт!»
     for (let i = 0; i < t.turns.length; i++) {
       const text = t.turns[i].text;
       const buf = buffers.current[i];
@@ -84,22 +100,40 @@ export default function Court() {
       const step = Math.max(12, (duration * 0.9) / text.length);
       let k = 0;
       const timer = setInterval(() => setShown(++k), step);
-      await (buf ? play(buf) : wait(duration));
-      clearInterval(timer);
+      try {
+        await (buf ? play(buf) : wait(duration));
+      } finally {
+        clearInterval(timer);
+      }
       setShown(text.length);
       await wait(350);
     }
+    await wait(300);
     await gavel(3);
+    await wait(600);
     setPhase("verdict");
   };
 
+  const replay = async (t: Trial) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      await unlockAudio();
+      await perform(t);
+    } finally {
+      busy.current = false;
+    }
+  };
+
   const start = async () => {
+    if (busy.current) return;
+    busy.current = true;
     setError("");
-    await ctx().resume(); // звук разрешён только после нажатия — открываем его сразу
     setPhase("thinking");
     try {
+      await unlockAudio();
       const r = await fetch("/api/case", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: story }) });
-      const data = await r.json();
+      const data = await r.json().catch(() => ({ error: "Суд не ответил, попробуйте ещё раз" }));
       if (r.status === 401) return void (location.href = "/login");
       if (!r.ok) throw new Error(data.error ?? "Ошибка");
       if (data.refused) {
@@ -125,6 +159,8 @@ export default function Court() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка");
       setPhase("input");
+    } finally {
+      busy.current = false;
     }
   };
 
@@ -135,10 +171,12 @@ export default function Court() {
   };
 
   const speaker = trial && current >= 0 ? trial.turns[current]?.role : null;
+  const turn = trial && current >= 0 ? trial.turns[current] : null;
+  const history = trial && current > 0 ? trial.turns.slice(Math.max(0, current - 2), current) : [];
 
   if (phase === "input" || phase === "thinking") {
     return (
-      <main className="wrap">
+      <main className="wrap entry">
         <header className="head">
           <div className="emblem small">⚖️</div>
           <h1 className="title">Суд агентов</h1>
@@ -167,41 +205,87 @@ export default function Court() {
     );
   }
 
+  const opening = phase === "voices" || (phase === "trial" && current < 0);
+
   return (
-    <main className="wrap court">
-      <header className="case">
-        <div className="caseNo">ДЕЛО №{trial?.caseNumber}</div>
-        <div className="caseTitle">{trial?.caseTitle}</div>
-      </header>
+    <main className={`court ${bang % 2 ? "hitA" : "hitB"}${bang ? "" : " still"}`}>
+      {bang > 0 && <div className="flash" key={bang} aria-hidden />}
 
-      <section className="bench">
-        {SEATS.map((r) => (
-          <div key={r} className={`seat ${r}${speaker === r ? " speaking" : ""}`}>
-            <div className="face">{PEOPLE[r].face}</div>
-            <div className="name">{PEOPLE[r].name}</div>
-          </div>
-        ))}
-      </section>
-
-      {phase === "voices" && <div className="status">Встать, суд идёт…</div>}
-
-      {trial && current >= 0 && phase !== "verdict" && (
-        <div className={`bubble ${speaker}`} key={current}>
-          <div className="who">{PEOPLE[trial.turns[current].role].name}</div>
-          <div className="say">{trial.turns[current].text.slice(0, shown)}</div>
+      {opening && (
+        <div className={`card ${phase === "voices" ? "pre" : "rise"}`}>
+          <div className="cardCase">ДЕЛО №{trial?.caseNumber}</div>
+          <div className="cardTitle">«{trial?.caseTitle}»</div>
+          {phase === "voices" ? (
+            <div className="cardWait">Секретарь зовёт участников<span className="dots" /></div>
+          ) : (
+            <div className="cardCall">
+              <span>Встать,</span>
+              <span>суд идёт!</span>
+            </div>
+          )}
+          <div className="gavel" aria-hidden>🔨</div>
         </div>
       )}
 
-      {trial && phase === "verdict" && (
-        <section className="verdict">
-          <div className={`stamp ${trial.verdict}`}>{VERDICT[trial.verdict]}</div>
-          <div className="sentenceLabel">Приговор</div>
-          <div className="sentence">{trial.sentence}</div>
-          <div className="row">
-            <button className="btn ghost" onClick={() => perform(trial)}>Повторить</button>
-            <button className="btn" onClick={again}>Новое дело</button>
-          </div>
-        </section>
+      {!opening && trial && (
+        <div className="stageWrap">
+          <header className="case">
+            <div className="caseNo">ДЕЛО №{trial.caseNumber}</div>
+            <div className="caseTitle">{trial.caseTitle}</div>
+          </header>
+
+          <section className={`bench${phase === "verdict" ? " done" : ""}`}>
+            {SEATS.map((r, i) => (
+              <div key={r} className={`seat ${r}${speaker === r ? " speaking" : ""}`} style={{ animationDelay: `${i * 90}ms` }}>
+                <div className="face">{PEOPLE[r].face}</div>
+                <div className="name">{PEOPLE[r].name}</div>
+                <div className="bars" aria-hidden><i /><i /><i /></div>
+              </div>
+            ))}
+          </section>
+
+          {phase !== "verdict" && turn && (
+            <section className="stage">
+              <div className="history">
+                {history.map((h, i) => (
+                  <div key={current - history.length + i} className={`past ${h.role}`}>
+                    <b>{PEOPLE[h.role].name}:</b> {h.text}
+                  </div>
+                ))}
+              </div>
+              <div className={`bubble ${turn.role}`} key={current}>
+                <div className="who">
+                  <span className="whoFace">{PEOPLE[turn.role].face}</span>
+                  {PEOPLE[turn.role].name}
+                  <span className="whoTag">{PEOPLE[turn.role].tag}</span>
+                </div>
+                <div className="say">
+                  {turn.text.slice(0, shown)}
+                  {shown < turn.text.length && <span className="caret" aria-hidden />}
+                  <span className="ghost" aria-hidden>{turn.text.slice(shown)}</span>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {phase === "verdict" && (
+            <section className="verdict">
+              <div className="verdictLabel">Суд постановил</div>
+              <div className="stampBox">
+                <div className="shock" aria-hidden />
+                <div className={`stamp ${trial.verdict}`}>{VERDICT[trial.verdict]}</div>
+              </div>
+              <div className="sentenceCard">
+                <div className="sentenceLabel">Приговор</div>
+                <div className="sentence">{trial.sentence}</div>
+              </div>
+              <div className="row">
+                <button className="btn ghost" onClick={() => replay(trial)}>Повторить</button>
+                <button className="btn" onClick={again}>Новое дело</button>
+              </div>
+            </section>
+          )}
+        </div>
       )}
     </main>
   );
